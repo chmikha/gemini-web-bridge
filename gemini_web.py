@@ -40,11 +40,29 @@ def _ensure_browser(headless=None):
     if headless is None:
         headless = os.path.exists(MARKER)
     pw = sync_playwright().start()
+    args = [
+        "--disable-blink-features=AutomationControlled",
+        "--disable-gpu",
+        "--disable-dev-shm-usage",
+        "--disable-extensions",
+        "--disable-background-networking",
+        "--disable-sync",
+        "--disable-translate",
+        "--disable-default-apps",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--mute-audio",
+        "--blink-settings=imagesEnabled=false",
+        "--renderer-process-limit=1",
+        "--js-flags=--max-old-space-size=256",
+    ]
+    if headless:
+        args += ["--headless=new", "--single-process", "--no-zygote"]
     ctx = pw.chromium.launch_persistent_context(
         PROFILE,
         executable_path=BRAVE,
         headless=headless,
-        args=["--disable-blink-features=AutomationControlled"],
+        args=args,
         no_viewport=headless,
     )
     page = ctx.pages[0] if ctx.pages else ctx.new_page()
