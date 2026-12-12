@@ -3,13 +3,14 @@
 import json, os, subprocess, sys, time, urllib.error, urllib.request
 
 ENDPOINT = "http://127.0.0.1:49700/ask"
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gemini_web.py")
 _bridge_proc = None
 
 
 def _bridge_up():
     try:
-        urllib.request.urlopen("http://127.0.0.1:49700/", timeout=1)
+        _OPENER.open("http://127.0.0.1:49700/", timeout=1)
         return True
     except urllib.error.HTTPError:
         return True
@@ -36,7 +37,7 @@ def call_gemini(prompt):
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=300) as r:
+    with _OPENER.open(req, timeout=300) as r:
         return json.loads(r.read()).get("text", "")
 
 
