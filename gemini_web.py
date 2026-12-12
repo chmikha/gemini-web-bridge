@@ -74,11 +74,12 @@ def ask(prompt: str) -> str:
         try:
             text = _ask_once(prompt)
         except Exception:
-            # Headless may be blocked or logged out: fall back to a visible
-            # window so the user can log in / solve a challenge.
             _reset_browser()
-            os.remove(MARKER) if os.path.exists(MARKER) else None
-            text = _ask_once(prompt, visible=True)
+            if os.environ.get("GEMINI_WEB_FALLBACK_VISIBLE") == "1":
+                os.remove(MARKER) if os.path.exists(MARKER) else None
+                text = _ask_once(prompt, visible=True)
+            else:
+                raise
         os.makedirs(BASE, exist_ok=True)
         open(MARKER, "w").close()
         return text
