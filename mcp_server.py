@@ -46,6 +46,39 @@ def send(obj):
     sys.stdout.flush()
 
 
+def _extract_code(text):
+    import re
+    blocks = re.findall(r"```[^\n]*\n(.*?)```", text, re.S)
+    code = max(blocks, key=len).strip() if blocks else text.strip()
+    lines = code.splitlines()
+    # Drop ChatUI chrome that survives inner_text scraping.
+    while lines and re.match(r"^(Gemini (a dit|said)|Python|JavaScript|TypeScript|Bash|Shell|HTML|CSS|JSON)$", lines[0].strip()):
+        lines.pop(0)
+    for i, ln in enumerate(lines):
+        if re.match(r"^(Want me to|Would you like|Should I|Oui$|Yes$|Non$|Souhaitez-vous)", ln.strip()):
+            lines = lines[:i]
+            break
+    return "\n".join(lines).strip() + "\n"
+
+
+def write_code(prompt, folder, filename):
+    import re
+    if not folder or not filename:
+        raise ValueError("folder and filename are required")
+    os.makedirs(folder, exist_ok=True)
+    target = os.path.realpath(os.path.join(folder, filename))
+    root = os.path.realpath(folder)
+    if not target.startswith(root + os.sep):
+        raise ValueError("filename escapes folder")
+    instruction = ("Return only the complete file contents for `" + filename +
+                   "` inside a single fenced code block. No explanation.\n\n" + prompt)
+    text = call_gemini(instruction)
+    code = _extract_code(text)
+    with open(target, "w") as fh:
+        fh.write(code)
+    return f"Wrote {len(code)} bytes to {target}\n\n{code[:2000]}"
+
+
 def main():
     try:
         ensure_bridge()
@@ -73,18 +106,33 @@ def main():
                 "description": "Ask Gemini through the logged-in web app.",
                 "inputSchema": {"type": "object", "properties": {
                     "prompt": {"type": "string"}}, "required": ["prompt"]},
+            }, {
+                "name": "gemini_code",
+                "description": "Ask Gemini for code and write the result to a file.",
+                "inputSchema": {"type": "object", "properties": {
+                    "prompt": {"type": "string"},
+                    "folder": {"type": "string"},
+                    "filename": {"type": "string"}},
+                    "required": ["prompt", "folder", "filename"]},
             }]}})
         elif method == "tools/call":
             params = msg.get("params", {})
-            if params.get("name") != "gemini_ask":
+            name = params.get("name")
+            args = params.get("arguments") or {}
+            if name == "gemini_ask":
+                try:
+                    text = call_gemini(args.get("prompt", ""))
+                    send({"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": text}]}})
+                except Exception as e:
+                    send({"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": f"error: {e}"}], "isError": True}})
+            elif name == "gemini_code":
+                try:
+                    text = write_code(args.get("prompt", ""), args.get("folder", ""), args.get("filename", ""))
+                    send({"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": text}]}})
+                except Exception as e:
+                    send({"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": f"error: {e}"}], "isError": True}})
+            else:
                 send({"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": "unknown tool"}], "isError": True}})
-                continue
-            prompt = (params.get("arguments") or {}).get("prompt", "")
-            try:
-                text = call_gemini(prompt)
-                send({"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": text}]}})
-            except Exception as e:
-                send({"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": f"error: {e}"}], "isError": True}})
         elif mid is not None:
             send({"jsonrpc": "2.0", "id": mid, "result": {}})
 

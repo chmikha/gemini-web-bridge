@@ -8,7 +8,7 @@ If Google shows a login or bot challenge, the browser window stays visible so
 you can solve it by hand; the request then continues.
 """
 import json, os, threading, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from playwright.sync_api import sync_playwright
 
 PORT = int(os.environ.get("GEMINI_WEB_PORT", "49700"))
@@ -153,4 +153,4 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     os.makedirs(PROFILE, exist_ok=True)
     print(f"Gemini web bridge listening on http://127.0.0.1:{PORT}")
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    HTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
