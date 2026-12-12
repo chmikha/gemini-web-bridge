@@ -64,18 +64,18 @@ def main():
             send({"jsonrpc": "2.0", "id": mid, "result": {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "gemini-web", "version": "0.1"},
+                "serverInfo": {"name": "gemini", "version": "0.1"},
             }})
         elif method == "tools/list":
             send({"jsonrpc": "2.0", "id": mid, "result": {"tools": [{
-                "name": "gemini_web_ask",
+                "name": "gemini_ask",
                 "description": "Ask Gemini through the logged-in web app.",
                 "inputSchema": {"type": "object", "properties": {
                     "prompt": {"type": "string"}}, "required": ["prompt"]},
             }]}})
         elif method == "tools/call":
             params = msg.get("params", {})
-            if params.get("name") != "gemini_web_ask":
+            if params.get("name") != "gemini_ask":
                 send({"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": "unknown tool"}], "isError": True}})
                 continue
             prompt = (params.get("arguments") or {}).get("prompt", "")
