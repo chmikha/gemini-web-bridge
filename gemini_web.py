@@ -7,7 +7,7 @@ Uses Playwright with a persistent browser profile so you log into Gemini once.
 If Google shows a login or bot challenge, the browser window stays visible so
 you can solve it by hand; the request then continues.
 """
-import json, os, threading
+import json, os, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
 
@@ -98,9 +98,27 @@ def _ask_once(prompt: str, visible: bool = False) -> str:
     page.keyboard.type(prompt)
     page.keyboard.press("Enter")
     page.wait_for_selector("model-response", timeout=120000)
-    page.wait_for_timeout(3000)
     blocks = page.locator("model-response")
-    return blocks.last.inner_text().strip()
+    last = ""
+    stable = 0
+    deadline = time.time() + 180
+    while time.time() < deadline:
+        page.wait_for_timeout(1000)
+        try:
+            cur = blocks.last.inner_text().strip()
+        except Exception:
+            continue
+        busy = ("recherche sur le web" in cur.lower()
+                or "searching the web" in cur.lower()
+                or "thinking" in cur.lower() and len(cur) < 80)
+        if cur and cur == last and not busy:
+            stable += 1
+            if stable >= 2:
+                return cur
+        else:
+            stable = 0
+        last = cur
+    return last
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -112,6 +130,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_GET(self):
+        self._send(200, {"ok": True})
+
     def do_POST(self):
         if self.path != "/ask":
             self._send(404, {"error": "not found"}); return
@@ -121,6 +142,8 @@ class Handler(BaseHTTPRequestHandler):
             text = ask(data.get("prompt", ""))
             self._send(200, {"text": text})
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             self._send(500, {"error": str(e)})
 
     def log_message(self, *a):

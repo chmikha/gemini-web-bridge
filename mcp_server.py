@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Minimal MCP stdio server exposing gemini_web_ask, backed by gemini_web.py."""
-import json, os, subprocess, sys, time, urllib.request
+import json, os, subprocess, sys, time, urllib.error, urllib.request
 
 ENDPOINT = "http://127.0.0.1:49700/ask"
 BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gemini_web.py")
@@ -10,6 +10,8 @@ _bridge_proc = None
 def _bridge_up():
     try:
         urllib.request.urlopen("http://127.0.0.1:49700/", timeout=1)
+        return True
+    except urllib.error.HTTPError:
         return True
     except Exception:
         return False
