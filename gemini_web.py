@@ -60,7 +60,6 @@ def _ensure_browser(headless=None):
         args += ["--headless=new", "--single-process", "--no-zygote"]
     ctx = pw.chromium.launch_persistent_context(
         PROFILE,
-        executable_path=BRAVE,
         headless=headless,
         args=args,
         no_viewport=headless,
