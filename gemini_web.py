@@ -12,22 +12,40 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
 
 PORT = int(os.environ.get("GEMINI_WEB_PORT", "49700"))
-PROFILE = os.path.expanduser("~/.local/share/gemini-web-bridge/profile")
+BASE = os.path.expanduser("~/.local/share/gemini-web-bridge")
+PROFILE = os.path.join(BASE, "profile")
+MARKER = os.path.join(BASE, ".logged_in")
 BRAVE = "/usr/bin/brave-browser"
 LOCK = threading.Lock()
 _state = {"pw": None, "ctx": None, "page": None}
 
 
-def _ensure_browser():
+def _reset_browser():
+    try:
+        if _state["ctx"] is not None:
+            _state["ctx"].close()
+    except Exception:
+        pass
+    try:
+        if _state["pw"] is not None:
+            _state["pw"].stop()
+    except Exception:
+        pass
+    _state.update(pw=None, ctx=None, page=None)
+
+
+def _ensure_browser(headless=None):
     if _state["ctx"] is not None:
         return
+    if headless is None:
+        headless = os.path.exists(MARKER)
     pw = sync_playwright().start()
     ctx = pw.chromium.launch_persistent_context(
         PROFILE,
         executable_path=BRAVE,
-        headless=False,
-        args=["--start-maximized", "--disable-blink-features=AutomationControlled"],
-        no_viewport=True,
+        headless=headless,
+        args=["--disable-blink-features=AutomationControlled"],
+        no_viewport=headless,
     )
     page = ctx.pages[0] if ctx.pages else ctx.new_page()
     page.goto("https://gemini.google.com/app", wait_until="domcontentloaded", timeout=60000)
@@ -36,22 +54,35 @@ def _ensure_browser():
 
 def ask(prompt: str) -> str:
     with LOCK:
-        _ensure_browser()
-        page = _state["page"]
-        page.bring_to_front()
-        box = page.locator('div[contenteditable="true"]').first
-        box.wait_for(timeout=60000)
-        box.click()
-        page.keyboard.press("Control+A")
-        page.keyboard.press("Delete")
-        page.keyboard.type(prompt)
-        page.keyboard.press("Enter")
-        # wait for a response block to appear and settle
-        page.wait_for_selector("model-response", timeout=120000)
-        page.wait_for_timeout(3000)
-        blocks = page.locator("model-response")
-        text = blocks.last.inner_text().strip()
+        try:
+            text = _ask_once(prompt)
+        except Exception:
+            # Headless may be blocked or logged out: fall back to a visible
+            # window so the user can log in / solve a challenge.
+            _reset_browser()
+            os.remove(MARKER) if os.path.exists(MARKER) else None
+            text = _ask_once(prompt, visible=True)
+        os.makedirs(BASE, exist_ok=True)
+        open(MARKER, "w").close()
         return text
+
+
+def _ask_once(prompt: str, visible: bool = False) -> str:
+    _ensure_browser(headless=False if visible else None)
+    page = _state["page"]
+    if visible:
+        page.bring_to_front()
+    box = page.locator('div[contenteditable="true"]').first
+    box.wait_for(timeout=60000)
+    box.click()
+    page.keyboard.press("Control+A")
+    page.keyboard.press("Delete")
+    page.keyboard.type(prompt)
+    page.keyboard.press("Enter")
+    page.wait_for_selector("model-response", timeout=120000)
+    page.wait_for_timeout(3000)
+    blocks = page.locator("model-response")
+    return blocks.last.inner_text().strip()
 
 
 class Handler(BaseHTTPRequestHandler):
